@@ -1,0 +1,83 @@
+{
+  "uid": "shop-revenue",
+  "title": "Shop revenue (lab 5)",
+  "tags": ["lab"],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": { "from": "now-30m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Revenue per minute and category",
+      "datasource": { "type": "postgres", "uid": "shop-postgres" },
+      "gridPos": { "h": 10, "w": 16, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "postgres", "uid": "shop-postgres" },
+          "format": "time_series",
+          "editorMode": "code",
+          "rawQuery": true,
+          "rawSql": "SELECT window_start AS time, category AS metric, revenue FROM revenue_per_minute WHERE $__timeFilter(window_start) ORDER BY 1"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "currencyEUR" }, "overrides": [] }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Revenue, last 15 minutes",
+      "datasource": { "type": "postgres", "uid": "shop-postgres" },
+      "gridPos": { "h": 5, "w": 8, "x": 16, "y": 0 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "postgres", "uid": "shop-postgres" },
+          "format": "table",
+          "editorMode": "code",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(SUM(revenue), 0) AS revenue FROM revenue_per_minute WHERE window_start > (now() AT TIME ZONE 'utc') - interval '15 minutes'"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "currencyEUR", "decimals": 0 }, "overrides": [] }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Orders, last 15 minutes",
+      "datasource": { "type": "postgres", "uid": "shop-postgres" },
+      "gridPos": { "h": 5, "w": 8, "x": 16, "y": 5 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "postgres", "uid": "shop-postgres" },
+          "format": "table",
+          "editorMode": "code",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(SUM(orders), 0) AS orders FROM revenue_per_minute WHERE window_start > (now() AT TIME ZONE 'utc') - interval '15 minutes'"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "barchart",
+      "title": "Revenue by category, last 15 minutes",
+      "datasource": { "type": "postgres", "uid": "shop-postgres" },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 10 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "postgres", "uid": "shop-postgres" },
+          "format": "table",
+          "editorMode": "code",
+          "rawQuery": true,
+          "rawSql": "SELECT category, SUM(revenue) AS revenue FROM revenue_per_minute WHERE window_start > (now() AT TIME ZONE 'utc') - interval '15 minutes' GROUP BY category ORDER BY revenue DESC"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "currencyEUR", "decimals": 0 }, "overrides": [] }
+    }
+  ]
+}
