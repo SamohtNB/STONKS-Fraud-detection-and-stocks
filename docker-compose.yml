@@ -1,6 +1,7 @@
 name: efrei-lab
 
 x-kafka-image: &kafka-image apache/kafka:3.8.0
+x-spark-image: &spark-image efrei-lab-spark:local
 
 services:
   kafka:
@@ -53,7 +54,7 @@ services:
       POSTGRES_PASSWORD: lab
       POSTGRES_DB: shop
     volumes:
-      - ../lab/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./lab/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U lab -d shop"]
@@ -62,16 +63,17 @@ services:
       retries: 20
 
   spark:
-    build: ../lab/spark
+    image: *spark-image
+    build:
+      context: ./lab/spark
     ports:
       - "127.0.0.1:8888:8888"
       - "127.0.0.1:4040:4040"
-      - "127.0.0.1:8000:8000"  # the small API of lab 5
     environment:
       JUPYTER_TOKEN: efrei
       JUPYTER_ENABLE_LAB: "yes"
     volumes:
-      - .:/home/jovyan/work
+      - ./lab/notebooks:/home/jovyan/work
       - lakehouse:/data
     depends_on:
       kafka-init:
@@ -102,15 +104,15 @@ services:
       GF_AUTH_DISABLE_LOGIN_FORM: "true"
       GF_USERS_DEFAULT_THEME: light
     volumes:
-      - ../lab/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ../lab/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ./lab/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./lab/grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on:
       postgres:
         condition: service_healthy
 
-  # Started on demand: docker compose up -d simulator
+  # Started on demand: docker compose --profile sim up -d simulator
   simulator:
-    build: ../lab/simulator
+    build: ./lab/simulator
     profiles: ["sim"]
     environment:
       KAFKA_BOOTSTRAP: kafka:9092
@@ -121,6 +123,60 @@ services:
     depends_on:
       kafka-init:
         condition: service_completed_successfully
+
+  bronze:
+    image: *spark-image
+    profiles: ["pipeline"]
+    entrypoint: ["python", "-u", "/app/process/bronze.py"]
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_TOPIC: clicks
+      LAKE_PATH: /data
+    volumes:
+      - ./process:/app/process:ro
+      - lakehouse:/data
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+
+  silver:
+    image: *spark-image
+    profiles: ["pipeline"]
+    entrypoint: ["python", "-u", "/app/process/silver.py"]
+    environment:
+      LAKE_PATH: /data
+    volumes:
+      - ./process:/app/process:ro
+      - lakehouse:/data
+    depends_on:
+      bronze:
+        condition: service_started
+
+  api:
+    image: *spark-image
+    profiles: ["serve"]
+    entrypoint: ["python", "-u", "/app/serve/api.py"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./serve:/app/serve:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  alert-consumer:
+    image: *spark-image
+    profiles: ["serve"]
+    entrypoint: ["python", "-u", "/app/serve/alert_consumer.py"]
+    volumes:
+      - ./serve:/app/serve:ro
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
 
 volumes:
   lakehouse:
